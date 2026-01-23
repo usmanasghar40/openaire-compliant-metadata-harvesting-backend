@@ -55,17 +55,6 @@ OpenAIRE harvesters require:
 This implementation adds `openaire` to `setSpec` when a record is open access or includes a funded project identifier.
 
 ## OpenAIRE Validation (external)
-OpenAIRE's harvester needs a public base URL. Use `ngrok` to expose your local server:
-```bash
-ngrok http 3000
-```
-Then submit the public URL in the OpenAIRE Provide/Validator workflow:
+OpenAIRE's harvester needs a public base URL. Submit your URL in the Provide/Validator workflow:
 - https://provide.openaire.eu/
 - Validator guide: https://www.openaire.eu/validator-registration-guide
-
-### Render deployment (recommended for validation)
-Deploy to Render for a stable public URL:
-1. Push this repo to GitHub.
-2. In Render, click **New** → **Blueprint**.
-3. Select your GitHub repo and deploy using the included `render.yaml`.
-4. Use the Render public URL as the OpenAIRE base URL.
