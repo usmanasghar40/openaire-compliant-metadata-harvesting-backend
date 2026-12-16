@@ -45,6 +45,8 @@ gem "bootsnap", require: false
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
   gem "debug", platforms: %i[ mri windows ]
+  # Rails 7.1 does not yet work with Minitest 6.
+  gem "minitest", "~> 5.25"
 end
 
 group :development do

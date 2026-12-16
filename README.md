@@ -1,68 +1,71 @@
 # OpenAIRE-Compliant Metadata Harvesting Backend
 
-Rails backend that exposes repository metadata via OAI-PMH with Dublin Core mapping and OpenAIRE-compatible set handling. It is designed for repositories that want to be harvested by OpenAIRE using standard OAI-PMH verbs and metadata formats.
+[![tests](https://github.com/usmanasghar40/openaire-compliant-metadata-harvesting-backend/actions/workflows/tests.yml/badge.svg)](https://github.com/usmanasghar40/openaire-compliant-metadata-harvesting-backend/actions/workflows/tests.yml)
+![Rails 7.1](https://img.shields.io/badge/rails-7.1-red)
+![OAI-PMH 2.0](https://img.shields.io/badge/OAI--PMH-2.0-blue)
 
-## Features
-- OAI-PMH endpoint at `GET /oai`
-- Verbs: `Identify`, `ListMetadataFormats`, `ListSets`, `ListIdentifiers`, `ListRecords`, `GetRecord`
-- Dublin Core (`oai_dc`) mapping aligned with OpenAIRE guidelines
-- OpenAIRE OAF (`oai_openaire`) experimental mapping
-- OpenAIRE OAI set (`setSpec=openaire`) based on access rights or funded project metadata
-- Resumption tokens for paging
+A Rails API that lets [OpenAIRE](https://www.openaire.eu/), or any other OAI-PMH harvester, collect
+a repository's metadata. It implements the six OAI-PMH verbs, maps records to Dublin Core and to an
+experimental OpenAIRE format, and builds the OpenAIRE set from open-access and funding information.
 
-## Architecture
-- **Data model**: `RepositoryRecord` represents one repository item
-- **OAI-PMH controller**: `OaiController` renders XML responses for all verbs
-- **Paging**: OAI resumption tokens are encoded/decoded via `OaiPmh::ResumptionToken`
+```mermaid
+sequenceDiagram
+    participant H as Harvester
+    participant C as OaiController
+    participant DB as repository_records
+    H->>C: GET /oai?verb=ListRecords&metadataPrefix=oai_dc&set=openaire
+    C->>DB: open access or funded, ordered by datestamp
+    DB-->>C: first 25 records
+    C-->>H: XML + resumptionToken
+    H->>C: GET /oai?verb=ListRecords&resumptionToken=...
+    C-->>H: remaining records + empty resumptionToken
+```
 
-## Pipeline Overview (end-to-end)
-1. **Repository data** lives in the `repository_records` table.
-2. **OAI-PMH request** hits `GET /oai`.
-3. **Routing** (`config/routes.rb`) maps the request to `OaiController#index`.
-4. **Verb dispatch** selects the appropriate response builder (Identify/ListRecords/etc.).
-5. **Filtering** applies `set`, `from`, `until` parameters.
-6. **Paging** applies offsets and returns a `resumptionToken` when needed.
-7. **XML rendering** outputs `oai_dc` or `oai_openaire` metadata.
+## Quick start
 
-## File Responsibilities
-- `app/controllers/oai_controller.rb`: Main OAI-PMH endpoint, verb handling, XML rendering.
-- `app/models/repository_record.rb`: Data model + OpenAIRE eligibility logic.
-- `app/services/oai_pmh/resumption_token.rb`: Encodes/decodes resumption tokens.
-- `config/routes.rb`: Routes `GET /oai` to the controller.
-- `db/migrate/*_create_repository_records.rb`: Creates schema for repository records.
-- `db/seeds.rb`: Sample records for quick testing.
-- `config/application.rb`: App-wide settings (UTC time zone, API-only).
-- `config/environments/development.rb`: Dev settings; allows ngrok hosts for validation.
+With Docker:
 
-## Requirements
-- Ruby 3.3+
-- SQLite (default for local)
+```bash
+docker build -t openaire-oai .
+docker run --rm -p 3000:3000 -e RAILS_ENV=development openaire-oai \
+  bash -c "bin/rails db:prepare db:seed && bin/rails server -b 0.0.0.0"
+```
 
-## Setup (local Ruby)
+Or with Ruby 3.3:
+
 ```bash
 bundle install
-bin/rails db:create db:migrate db:seed
+bin/rails db:prepare db:seed
 bin/rails server
 ```
 
-## Setup (Docker)
-```bash
-docker build -t openaire-oai .
-docker run --rm -p 3000:3000 -v "$(pwd)":/rails openaire-oai bin/rails db:create db:migrate db:seed
-docker run --rm -p 3000:3000 -v "$(pwd)":/rails openaire-oai bin/rails server -b 0.0.0.0
-```
+Then:
 
-## OAI-PMH Examples
 ```bash
 curl "http://localhost:3000/oai?verb=Identify"
-curl "http://localhost:3000/oai?verb=ListMetadataFormats"
 curl "http://localhost:3000/oai?verb=ListSets"
-curl "http://localhost:3000/oai?verb=ListRecords&metadataPrefix=oai_dc"
 curl "http://localhost:3000/oai?verb=ListRecords&metadataPrefix=oai_dc&set=openaire"
-curl "http://localhost:3000/oai?verb=ListRecords&metadataPrefix=oai_openaire&set=openaire"
-curl "http://localhost:3000/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:example.org:record-1"
 curl "http://localhost:3000/oai?verb=GetRecord&metadataPrefix=oai_openaire&identifier=oai:example.org:record-1"
 ```
+
+## Tests
+
+```bash
+bin/rails db:test:prepare test
+```
+
+Integration tests call `/oai` and parse the XML: verbs and formats, the OpenAIRE set rules,
+date filtering, paging with resumption tokens and the protocol's error codes. CI also builds the
+Docker image and harvests from the running container.
+
+## Where to look
+
+| File | Responsibility |
+|---|---|
+| `app/controllers/oai_controller.rb` | verbs, filtering, paging, XML rendering |
+| `app/models/repository_record.rb` | data model and OpenAIRE eligibility |
+| `app/services/oai_pmh/resumption_token.rb` | stateless paging tokens |
+| `db/seeds.rb` | three sample records (open, funded, closed) |
 
 ## Metadata Formats
 ### Dublin Core (`oai_dc`)

@@ -160,7 +160,8 @@ class OaiController < ApplicationController
     end
   end
 
-  def build_response
+  # OAI-PMH asks for the request element to carry no arguments when they were the problem.
+  def build_response(echo_arguments: true)
     xml = Builder::XmlMarkup.new(indent: 2)
     xml.instruct!
     xml.OAI_PMH(
@@ -169,14 +170,14 @@ class OaiController < ApplicationController
       "xsi:schemaLocation" => "#{OAI_NAMESPACE} #{OAI_SCHEMA}"
     ) do
       xml.responseDate Time.now.utc.iso8601
-      xml.request(request_attributes, request_base_url)
+      xml.request(echo_arguments ? request_attributes : {}, request_base_url)
       yield xml
     end
     xml.target!
   end
 
   def error_response(code, message)
-    build_response do |xml|
+    build_response(echo_arguments: !%w[badVerb badArgument].include?(code)) do |xml|
       xml.error(message, code: code)
     end
   end
@@ -331,9 +332,10 @@ class OaiController < ApplicationController
   end
 
   def render_resumption_token(xml, token_payload, query)
-    return if token_payload.blank?
+    # The last page of a resumed list still carries a token element, left empty.
+    return if token_payload.blank? && params[:resumptionToken].blank?
 
-    token = OaiPmh::ResumptionToken.encode(token_payload)
+    token = token_payload.present? ? OaiPmh::ResumptionToken.encode(token_payload) : ""
     xml.resumptionToken(
       { completeListSize: total_records(query), cursor: query[:cursor].to_i },
       token
@@ -445,7 +447,11 @@ class OaiController < ApplicationController
     record = RepositoryRecord.find_by(oai_identifier: identifier)
     return record if record.present?
 
-    suffix = identifier.split(":").last
-    RepositoryRecord.find_by(id: suffix)
+    # Records without a stored identifier are addressed as "<prefix>:<database id>".
+    local_id = identifier.delete_prefix("#{oai_identifier_prefix}:")
+    return unless local_id.match?(/\A\d+\z/)
+
+    record = RepositoryRecord.find_by(id: local_id)
+    record if record && oai_identifier_for(record) == identifier
   end
 end

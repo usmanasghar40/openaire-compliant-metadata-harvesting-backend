@@ -1,0 +1,30 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  minitest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - run: bin/rails db:test:prepare test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t openaire-oai .
+      - name: Start the container and harvest from it
+        run: |
+          docker run -d --name oai -p 3000:3000 -e RAILS_ENV=development openaire-oai \
+            bash -c "bin/rails db:prepare db:seed && bin/rails server -b 0.0.0.0"
+          for i in $(seq 1 30); do
+            curl -sf "http://localhost:3000/oai?verb=ListRecords&metadataPrefix=oai_dc" -o out.xml && break
+            sleep 2
+          done
+          grep -q "Open Access Study on Metadata Harvesting" out.xml || { docker logs oai; exit 1; }
